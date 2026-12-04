@@ -15,8 +15,15 @@ from ...utils.rate_limit import rate_limit
 auth_bp = Blueprint('auth', __name__)
 
 USERNAME_RE = re.compile(r'^[A-Za-z0-9_.-]{3,32}$')
-EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
 MIN_PASSWORD_LENGTH = 8
+
+
+def _valid_email(email):
+    """Simple structural check: one @, no spaces, a dot in the domain."""
+    if len(email) > 254 or any(c.isspace() for c in email) or email.count('@') != 1:
+        return False
+    local, domain = email.split('@')
+    return bool(local) and '.' in domain.strip('.') and '..' not in domain
 
 
 def _admin_usernames():
@@ -40,7 +47,7 @@ def register():
         return error_response('Missing required fields', 400)
     if not USERNAME_RE.match(username):
         return error_response('Username must be 3-32 letters, numbers, dots, dashes or underscores', 400)
-    if len(email) > 254 or not EMAIL_RE.match(email):
+    if not _valid_email(email):
         return error_response('Invalid email address', 400)
     if len(password) < MIN_PASSWORD_LENGTH:
         return error_response(f'Password must be at least {MIN_PASSWORD_LENGTH} characters', 400)

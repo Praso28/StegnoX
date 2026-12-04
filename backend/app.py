@@ -10,6 +10,7 @@ import logging
 
 from flask import Flask, jsonify, send_from_directory
 from werkzeug.middleware.proxy_fix import ProxyFix
+from werkzeug.security import safe_join
 
 from .config.config import config
 from .api.v1.auth import auth_bp
@@ -90,8 +91,8 @@ def _register_frontend(app):
             return jsonify({'success': False, 'message': 'Resource not found'}), 404
         if not has_frontend:
             return jsonify({'name': 'StegnoX API', 'version': API_VERSION, 'status': 'running'})
-        full = os.path.join(dist, path)
-        if path and os.path.isfile(full):
+        full = safe_join(dist, path) if path else None
+        if full and os.path.isfile(full):
             response = send_from_directory(dist, path)
             if path.startswith('assets/'):
                 response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'

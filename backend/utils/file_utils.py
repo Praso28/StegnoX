@@ -5,7 +5,6 @@ File utility functions for StegnoX backend
 import os
 import uuid
 import logging
-from werkzeug.utils import secure_filename
 from flask import current_app
 from .file_scanner import file_scanner
 
@@ -22,51 +21,53 @@ def allowed_file(filename):
     return '.' in filename and \
            filename.rsplit('.', 1)[1].lower() in current_app.config['ALLOWED_EXTENSIONS']
 
-def save_uploaded_file(file, custom_filename=None):
+# Saved files always get one of these fixed extensions, never user text.
+SAFE_EXTENSIONS = {
+    'png': 'png',
+    'jpg': 'jpg',
+    'jpeg': 'jpg',
+    'gif': 'gif',
+    'bmp': 'bmp',
+}
+
+
+def save_uploaded_file(file):
     """
-    Save an uploaded file
+    Save an uploaded image under a random name in UPLOAD_FOLDER.
+
+    The stored name is a UUID plus an extension from SAFE_EXTENSIONS, so no
+    part of the client's filename reaches the filesystem path.
 
     Args:
         file: File object from request.files
-        custom_filename (str, optional): Custom filename to use
 
     Returns:
-        str: Path to the saved file or None if file is invalid
+        str: Path to the saved file or None if the file is invalid
     """
     logger = logging.getLogger('stegnox.file_utils')
 
-    if file and allowed_file(file.filename):
-        try:
-            if custom_filename:
-                filename = secure_filename(custom_filename)
-            else:
-                # Generate a unique filename
-                original_ext = file.filename.rsplit('.', 1)[1].lower()
-                filename = f"{uuid.uuid4()}.{original_ext}"
+    if not file or not allowed_file(file.filename or ''):
+        return None
+    ext = SAFE_EXTENSIONS.get(get_file_extension(file.filename))
+    if ext is None:
+        return None
 
-            filepath = os.path.join(current_app.config['UPLOAD_FOLDER'], filename)
-            file.save(filepath)
+    upload_dir = os.path.abspath(current_app.config['UPLOAD_FOLDER'])
+    filepath = os.path.join(upload_dir, f"{uuid.uuid4().hex}.{ext}")
+    try:
+        file.save(filepath)
+        is_safe, message = file_scanner.scan_file(filepath)
+        if not is_safe:
+            logger.warning(f"File security scan failed: {message}")
+            os.remove(filepath)
+            return None
+        return filepath
+    except Exception as e:
+        logger.error(f"Error saving uploaded file: {str(e)}")
+        if os.path.exists(filepath):
+            os.remove(filepath)
+        return None
 
-            # Scan the file for security issues
-            is_safe, message = file_scanner.scan_file(filepath)
-
-            if not is_safe:
-                logger.warning(f"File security scan failed: {message}")
-                # Remove the unsafe file
-                if os.path.exists(filepath):
-                    os.remove(filepath)
-                return None
-
-            logger.info(f"File saved and passed security scan: {filepath}")
-            return filepath
-
-        except Exception as e:
-            logger.error(f"Error saving uploaded file: {str(e)}")
-            # Clean up if there was an error
-            if 'filepath' in locals() and os.path.exists(filepath):
-                os.remove(filepath)
-
-    return None
 
 def get_file_extension(filename):
     """
