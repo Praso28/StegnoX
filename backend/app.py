@@ -17,6 +17,7 @@ from .api.v1.auth import auth_bp
 from .api.v1.jobs import jobs_bp
 from .api.v1.analysis import analysis_bp
 from .api.v1.admin import admin_bp
+from .api.v1.ctf import ctf_bp
 from .utils.security import init_security
 from .utils.cache import cache
 from .utils.file_scanner import file_scanner
@@ -54,6 +55,7 @@ def create_app(config_name=None, overrides=None):
     app.register_blueprint(jobs_bp, url_prefix='/api/v1/jobs')
     app.register_blueprint(analysis_bp, url_prefix='/api/v1/analysis')
     app.register_blueprint(admin_bp, url_prefix='/api/v1/admin')
+    app.register_blueprint(ctf_bp, url_prefix='/api/v1/ctf')
 
     init_security(app)
     cache.init_app(app)

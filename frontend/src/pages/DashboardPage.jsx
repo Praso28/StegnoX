@@ -115,19 +115,19 @@ const DashboardPage = () => {
           <h2>Help & Resources</h2>
           
           <div className="help-links">
-            <a href="/docs" className="help-link">
+            <Link to="/tools" className="help-link">
+              <span className="help-icon">🧩</span>
+              <span className="help-text">CTF Tools</span>
+            </Link>
+
+            <a href="https://github.com/Praso28/StegnoX#api" className="help-link" target="_blank" rel="noreferrer">
               <span className="help-icon">📚</span>
-              <span className="help-text">Documentation</span>
+              <span className="help-text">API documentation</span>
             </a>
-            
-            <a href="/faq" className="help-link">
-              <span className="help-icon">❓</span>
-              <span className="help-text">FAQ</span>
-            </a>
-            
-            <a href="/support" className="help-link">
+
+            <a href="https://github.com/Praso28/StegnoX/issues" className="help-link" target="_blank" rel="noreferrer">
               <span className="help-icon">🛟</span>
-              <span className="help-text">Support</span>
+              <span className="help-text">Report an issue</span>
             </a>
           </div>
         </div>
