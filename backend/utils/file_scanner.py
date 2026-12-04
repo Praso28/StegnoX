@@ -5,11 +5,7 @@ File scanning utilities for StegnoX backend
 import os
 import hashlib
 import logging
-import magic
-import re
-import imghdr
 from PIL import Image
-from flask import current_app
 
 class FileScanner:
     """File scanner for security checks"""
@@ -100,36 +96,20 @@ class FileScanner:
 
     def _get_mime_type(self, file_path):
         """
-        Get the MIME type of a file
+        Detect the MIME type from the file contents (not the extension).
 
         Args:
             file_path (str): Path to the file
 
         Returns:
-            str: MIME type
+            str: MIME type, or application/octet-stream if not a known image
         """
         try:
-            # Try using python-magic if available
-            return magic.from_file(file_path, mime=True)
-        except (ImportError, AttributeError):
-            # Fallback to imghdr for image type detection
-            img_type = imghdr.what(file_path)
-            if img_type:
-                return f"image/{img_type}"
-
-            # Last resort: use file extension
-            _, ext = os.path.splitext(file_path)
-            ext = ext.lower().lstrip('.')
-
-            mime_map = {
-                'jpg': 'image/jpeg',
-                'jpeg': 'image/jpeg',
-                'png': 'image/png',
-                'gif': 'image/gif',
-                'bmp': 'image/bmp'
-            }
-
-            return mime_map.get(ext, 'application/octet-stream')
+            with Image.open(file_path) as img:
+                fmt = (img.format or '').upper()
+        except Exception:
+            return 'application/octet-stream'
+        return Image.MIME.get(fmt, 'application/octet-stream')
 
     def _verify_image(self, file_path):
         """

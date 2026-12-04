@@ -6,7 +6,7 @@ import json
 import hashlib
 import functools
 import time
-from flask import current_app, request
+from flask import current_app
 
 # Try to import Redis, but make it optional
 try:
@@ -40,21 +40,24 @@ class Cache:
         """
         self.app = app
         
-        # Check if Redis is available
-        if not REDIS_AVAILABLE:
-            app.logger.warning("Redis not available. Caching disabled.")
+        redis_url = app.config.get('REDIS_URL')
+        if not redis_url:
+            app.logger.info("REDIS_URL not set. Caching disabled.")
+            self.redis = None
             return
-        
-        # Get Redis configuration from app config
-        redis_url = app.config.get('REDIS_URL', 'redis://localhost:6379/0')
-        
+        if not REDIS_AVAILABLE:
+            app.logger.warning("redis package not installed. Caching disabled.")
+            self.redis = None
+            return
+
         try:
             self.redis = redis.from_url(redis_url)
-            app.logger.info(f"Cache initialized with Redis at {redis_url}")
-        except redis.exceptions.ConnectionError:
-            app.logger.warning(f"Could not connect to Redis at {redis_url}. Caching disabled.")
+            self.redis.ping()
+            app.logger.info("Cache initialized with Redis")
+        except Exception:
+            app.logger.warning("Could not connect to Redis. Caching disabled.")
             self.redis = None
-    
+
     def _generate_key(self, key_prefix, args, kwargs):
         """
         Generate a cache key

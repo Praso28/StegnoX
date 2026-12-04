@@ -1,0 +1,19 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+# Deploy: Render dashboard -> New -> Blueprint -> pick this repo.
+services:
+  - type: web
+    name: stegnox
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: SECRET_KEY
+        generateValue: true
+      # Render puts one proxy in front of the app; trust its X-Forwarded-For
+      - key: PROXY_COUNT
+        value: "1"
+      # Usernames that become admins when they register (comma separated)
+      - key: ADMIN_USERNAMES
+        sync: false

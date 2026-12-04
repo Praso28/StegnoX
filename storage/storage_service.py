@@ -8,9 +8,36 @@ import os
 import json
 import uuid
 import shutil
+import logging
 import datetime
+import tempfile
 from PIL import Image
-from io import BytesIO
+
+from engine.stegnox_engine import to_jsonable
+
+logger = logging.getLogger("stegnox.storage")
+
+
+def _safe_name(name):
+    """Reject anything that is not a plain file name (no paths, no dot-dirs)."""
+    name = str(name)
+    if not name or name != os.path.basename(name) or name in (".", "..") or "\\" in name:
+        raise ValueError(f"Invalid name: {name!r}")
+    return name
+
+
+def _atomic_write_json(path, data):
+    """Write JSON to a temp file and rename it, so readers never see half a file."""
+    directory = os.path.dirname(path)
+    fd, tmp_path = tempfile.mkstemp(dir=directory, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(to_jsonable(data), f, indent=2)
+        os.replace(tmp_path, path)
+    except BaseException:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+        raise
 
 class StorageService:
     def __init__(self, storage_dir="storage"):
@@ -51,7 +78,7 @@ class StorageService:
                 filename += '.png'
 
             # Create the full path
-            image_path = os.path.join(self.images_dir, filename)
+            image_path = os.path.join(self.images_dir, _safe_name(filename))
 
             # Handle different input types
             if isinstance(image_data, bytes):
@@ -67,7 +94,7 @@ class StorageService:
             return image_path
 
         except Exception as e:
-            print(f"Error saving image: {str(e)}")
+            logger.error(f"Error saving image: {str(e)}")
             return None
 
     def save_results(self, job_id, results):
@@ -86,7 +113,7 @@ class StorageService:
             if job_id is None:
                 job_id = str(uuid.uuid4())
 
-            filename = f"{job_id}.json"
+            filename = _safe_name(f"{job_id}.json")
             result_path = os.path.join(self.results_dir, filename)
 
             # Add timestamp to results
@@ -96,14 +123,13 @@ class StorageService:
                 "results": results
             }
 
-            # Save as JSON
-            with open(result_path, 'w') as f:
-                json.dump(results_with_meta, f, indent=2)
+            # Save as JSON (atomic, numpy-safe)
+            _atomic_write_json(result_path, results_with_meta)
 
             return result_path
 
         except Exception as e:
-            print(f"Error saving results: {str(e)}")
+            logger.error(f"Error saving results: {str(e)}")
             return None
 
     def get_results(self, job_id):
@@ -117,7 +143,7 @@ class StorageService:
             dict: The analysis results or None if not found
         """
         try:
-            filename = f"{job_id}.json"
+            filename = _safe_name(f"{job_id}.json")
             result_path = os.path.join(self.results_dir, filename)
 
             if not os.path.exists(result_path):
@@ -127,7 +153,7 @@ class StorageService:
                 return json.load(f)
 
         except Exception as e:
-            print(f"Error retrieving results: {str(e)}")
+            logger.error(f"Error retrieving results: {str(e)}")
             return None
 
     def list_results(self, limit=10, offset=0):
@@ -163,14 +189,14 @@ class StorageService:
                             "timestamp": data.get("timestamp"),
                             "filename": filename
                         })
-                except:
+                except Exception:
                     # Skip files that can't be loaded
                     continue
 
             return results
 
         except Exception as e:
-            print(f"Error listing results: {str(e)}")
+            logger.error(f"Error listing results: {str(e)}")
             return []
 
     def get_image(self, filename):
@@ -184,7 +210,7 @@ class StorageService:
             bytes: The image data or None if not found
         """
         try:
-            image_path = os.path.join(self.images_dir, filename)
+            image_path = os.path.join(self.images_dir, _safe_name(filename))
 
             if not os.path.exists(image_path):
                 return None
@@ -193,7 +219,7 @@ class StorageService:
                 return f.read()
 
         except Exception as e:
-            print(f"Error retrieving image: {str(e)}")
+            logger.error(f"Error retrieving image: {str(e)}")
             return None
 
     def list_images(self, limit=10, offset=0):
@@ -237,14 +263,14 @@ class StorageService:
                         "modified": datetime.datetime.fromtimestamp(stats.st_mtime).isoformat(),
                         "dimensions": f"{width}x{height}"
                     })
-                except:
+                except Exception:
                     # Skip files that can't be processed
                     continue
 
             return images
 
         except Exception as e:
-            print(f"Error listing images: {str(e)}")
+            logger.error(f"Error listing images: {str(e)}")
             return []
 
     def create_temp_file(self, prefix="temp_", suffix=".tmp"):
@@ -291,5 +317,5 @@ class StorageService:
             return count
 
         except Exception as e:
-            print(f"Error cleaning up temp files: {str(e)}")
+            logger.error(f"Error cleaning up temp files: {str(e)}")
             return 0

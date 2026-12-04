@@ -1,556 +1,332 @@
-from PIL import Image
+"""
+StegnoX steganography engine.
+
+Every public method returns plain Python data (dicts, lists, str, int,
+float, bool) so results can be written to JSON or returned from the API
+without any conversion step.
+"""
+
 import numpy as np
-import base64
-import io
-import cv2
-from scipy.fftpack import dct, idct
-import matplotlib.pyplot as plt
-from io import BytesIO
+from PIL import Image, PngImagePlugin
+from scipy.fft import dctn
+
+# Every hidden message ends with this marker, so decoders know where to stop.
+TERMINATOR = b"####"
+
+# Refuse images larger than this (about 40 megapixels) to protect the server
+# from decompression bombs and very slow analysis.
+MAX_IMAGE_PIXELS = 40_000_000
+Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+
+ANALYSIS_METHODS = (
+    "lsb_extraction",
+    "parity_bit_extraction",
+    "metadata_extraction",
+    "dct_analysis",
+    "bit_plane_analysis",
+    "histogram_analysis",
+)
+
+ENCODING_METHODS = (
+    "lsb_encoding",
+    "parity_bit_encoding",
+    "metadata_encoding",
+)
+
+
+def to_jsonable(value):
+    """Recursively convert numpy and other non-JSON types to plain Python."""
+    if isinstance(value, dict):
+        return {str(k): to_jsonable(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [to_jsonable(v) for v in value]
+    if isinstance(value, np.ndarray):
+        return to_jsonable(value.tolist())
+    if isinstance(value, np.bool_):
+        return bool(value)
+    if isinstance(value, np.integer):
+        return int(value)
+    if isinstance(value, np.floating):
+        return float(value)
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    if value is None or isinstance(value, (str, int, float, bool)):
+        return value
+    return str(value)
+
+
+def _load_rgb(image_path):
+    """Open an image and return it as an (H, W, 3) uint8 array."""
+    with Image.open(image_path) as img:
+        return np.array(img.convert("RGB"), dtype=np.uint8)
+
+
+def _bits_from_message(message):
+    data = message.encode("utf-8") + TERMINATOR
+    return np.unpackbits(np.frombuffer(data, dtype=np.uint8))
+
+
+def _message_from_bits(bits):
+    """Pack a bit stream into bytes and cut at the terminator.
+
+    Returns (found, text).
+    """
+    usable = len(bits) - (len(bits) % 8)
+    data = np.packbits(bits[:usable]).tobytes()
+    end = data.find(TERMINATOR)
+    if end < 0:
+        return False, ""
+    return True, data[:end].decode("utf-8", errors="replace")
+
 
 class StegnoxEngine:
     def __init__(self):
-        self.methods = [
-            self.lsb_extraction,
-            self.parity_bit_extraction,
-            self.metadata_extraction,
-            self.dct_analysis,
-            self.bit_plane_analysis,
-            self.histogram_analysis
-        ]
+        self.methods = [getattr(self, name) for name in ANALYSIS_METHODS]
+
+    # ------------------------------------------------------------------ #
+    # Analysis
+    # ------------------------------------------------------------------ #
 
     def extract_all_methods(self, image_path):
-        """Run all extraction methods on the image"""
+        """Run every analysis method on the image."""
         results = {}
-
         for method in self.methods:
             try:
-                method_name = method.__name__
-                result = method(image_path)
-                results[method_name] = result
-            except Exception as e:
-                results[method_name] = {"error": str(e)}
-
-        return results
+                results[method.__name__] = method(image_path)
+            except Exception as e:  # one failing method must not hide the rest
+                results[method.__name__] = {"error": str(e)}
+        return to_jsonable(results)
 
     def lsb_extraction(self, image_path):
-        """Extract data using LSB method (from original code)"""
-        img = Image.open(image_path)
-        img = img.convert("RGB")
-        width, height = img.size
-
-        binary_message = ""
-        pixels = img.load()
-        terminator = ''.join(format(ord('#'), '08b') * 4)
-
-        for y in range(height):
-            for x in range(width):
-                r, g, b = pixels[x, y]
-                binary_message += str(r & 1)
-                binary_message += str(g & 1)
-                binary_message += str(b & 1)
-
-                if terminator in binary_message:
-                    binary_message = binary_message[:binary_message.index(terminator)]
-                    break
-            else:
-                continue
-            break
-
-        if len(binary_message) % 8 != 0:
-            return {"message": "No valid data found"}
-
-        try:
-            message_bytes = bytes(int(binary_message[i:i+8], 2) for i in range(0, len(binary_message), 8))
-            return {"message": message_bytes.decode('utf-8', errors='replace')}
-        except:
-            return {"message": "Binary data found but not decodable as text"}
+        """Read a message hidden in the least significant bit of each channel."""
+        pixels = _load_rgb(image_path).reshape(-1)
+        found, text = _message_from_bits(pixels & 1)
+        if not found:
+            return {"found": False, "message": "No hidden LSB message found"}
+        return {"found": True, "message": text}
 
     def parity_bit_extraction(self, image_path):
-        """Extract data using parity bit method"""
-        img = Image.open(image_path)
-        img = img.convert("RGB")
-        width, height = img.size
-
-        binary_data = ""
-        pixels = img.load()
-
-        for y in range(height):
-            for x in range(width):
-                r, g, b = pixels[x, y]
-                # Check parity of each color channel
-                binary_data += str((r + g + b) % 2)
-
-        # Try to interpret as ASCII
-        try:
-            chunks = [binary_data[i:i+8] for i in range(0, min(len(binary_data), 1000), 8)]
-            ascii_text = ''.join(chr(int(chunk, 2)) for chunk in chunks if len(chunk) == 8)
-            return {"message": ascii_text}
-        except:
-            return {"message": "No readable text found with parity method"}
+        """Read a message hidden in the parity of each pixel's R+G+B sum."""
+        pixels = _load_rgb(image_path).astype(np.uint16)
+        parity = (pixels.sum(axis=2).reshape(-1) % 2).astype(np.uint8)
+        found, text = _message_from_bits(parity)
+        if not found:
+            return {"found": False, "message": "No hidden parity message found"}
+        return {"found": True, "message": text}
 
     def metadata_extraction(self, image_path):
-        """Extract metadata from the image"""
-        img = Image.open(image_path)
-        metadata = {}
-
-        # Extract basic metadata
-        metadata["format"] = img.format
-        metadata["mode"] = img.mode
-        metadata["size"] = img.size
-
-        # Extract EXIF data if available
-        if hasattr(img, '_getexif') and img._getexif():
-            exif = {
-                str(k): str(v) for k, v in img._getexif().items()
-                if isinstance(v, (str, int, float, bytes))
+        """Return format details, text chunks, comments and EXIF data."""
+        with Image.open(image_path) as img:
+            metadata = {
+                "format": img.format,
+                "mode": img.mode,
+                "size": list(img.size),
             }
-            metadata["exif"] = exif
 
-        return metadata
+            text = {}
+            for key, value in img.info.items():
+                if isinstance(value, bytes):
+                    value = value.decode("utf-8", errors="replace")
+                if isinstance(value, str):
+                    text[str(key)] = value
+            if text:
+                metadata["text"] = text
+            if "comment" in text:
+                metadata["comment"] = text["comment"]
+
+            exif = img.getexif()
+            if exif:
+                metadata["exif"] = {
+                    str(k): to_jsonable(v)
+                    for k, v in exif.items()
+                    if isinstance(v, (str, int, float, bytes))
+                }
+
+        return to_jsonable(metadata)
 
     def dct_analysis(self, image_path):
-        """
-        Analyze DCT coefficients for signs of steganography
+        """Look for unusual DCT coefficient patterns in 8x8 blocks."""
+        with Image.open(image_path) as img:
+            gray = np.array(img.convert("L"), dtype=np.float64)
 
-        Args:
-            image_path (str): Path to the image file
+        block = 8
+        h, w = gray.shape
+        h8, w8 = h - h % block, w - w % block
+        if h8 == 0 or w8 == 0:
+            return {"error": "Image is smaller than one 8x8 block"}
 
-        Returns:
-            dict: Analysis results
-        """
-        try:
-            # Read image using OpenCV
-            img = cv2.imread(image_path)
-            if img is None:
-                return {"error": "Could not read image with OpenCV"}
+        blocks = (
+            gray[:h8, :w8]
+            .reshape(h8 // block, block, w8 // block, block)
+            .swapaxes(1, 2)
+            .reshape(-1, block, block)
+        )
+        coeffs = dctn(blocks, axes=(1, 2), norm="ortho")
 
-            # Convert to grayscale for simplicity
-            gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        zero_count = int(np.count_nonzero(coeffs == 0))
+        total_coeffs = coeffs.size
+        odd_per_block = np.count_nonzero(np.abs(coeffs) % 2 > 0.5, axis=(1, 2))
+        suspicious_blocks = int(np.count_nonzero(odd_per_block > block * block * 0.7))
+        total_blocks = int(blocks.shape[0])
 
-            # Divide the image into 8x8 blocks (standard for DCT)
-            h, w = gray.shape
-            block_size = 8
-
-            # Store coefficient statistics
-            dct_stats = {
-                "zero_count": 0,
-                "nonzero_count": 0,
-                "suspicious_blocks": 0,
-                "total_blocks": 0
-            }
-
-            # Process each 8x8 block
-            for y in range(0, h-block_size+1, block_size):
-                for x in range(0, w-block_size+1, block_size):
-                    # Extract block
-                    block = gray[y:y+block_size, x:x+block_size].astype(float)
-
-                    # Apply DCT
-                    block_dct = dct(dct(block.T, norm='ortho').T, norm='ortho')
-
-                    # Analyze DCT coefficients
-                    # In steganography, often the least significant bits of DCT coefficients are modified
-                    # Look for unusual patterns in the coefficients
-
-                    # Count zero and non-zero coefficients
-                    zero_coeffs = np.count_nonzero(block_dct == 0)
-                    nonzero_coeffs = block_size * block_size - zero_coeffs
-
-                    dct_stats["zero_count"] += zero_coeffs
-                    dct_stats["nonzero_count"] += nonzero_coeffs
-                    dct_stats["total_blocks"] += 1
-
-                    # Check for suspicious patterns
-                    # One simple check: unusual number of coefficients with odd values
-                    odd_coeffs = np.count_nonzero(np.abs(block_dct) % 2 > 0.5)
-                    if odd_coeffs > (block_size * block_size * 0.7):  # Threshold can be adjusted
-                        dct_stats["suspicious_blocks"] += 1
-
-            # Calculate confidence score (simple heuristic)
-            if dct_stats["total_blocks"] > 0:
-                confidence = (dct_stats["suspicious_blocks"] / dct_stats["total_blocks"]) * 100
-            else:
-                confidence = 0
-
-            return {
-                "statistics": dct_stats,
-                "confidence": confidence,
-                "assessment": "Suspicious" if confidence > 30 else "Likely clean",
-                "message": f"DCT analysis complete. Confidence that steganography is present: {confidence:.2f}%"
-            }
-
-        except Exception as e:
-            return {"error": f"DCT analysis failed: {str(e)}"}
+        confidence = suspicious_blocks / total_blocks * 100
+        return {
+            "statistics": {
+                "zero_count": zero_count,
+                "nonzero_count": total_coeffs - zero_count,
+                "suspicious_blocks": suspicious_blocks,
+                "total_blocks": total_blocks,
+            },
+            "confidence": float(confidence),
+            "assessment": "Suspicious" if confidence > 30 else "Likely clean",
+            "message": f"DCT analysis complete. Confidence that steganography is present: {confidence:.2f}%",
+        }
 
     def bit_plane_analysis(self, image_path):
-        """
-        Analyze bit planes for signs of steganography
+        """Measure the entropy of each of the 24 bit planes."""
+        pixels = _load_rgb(image_path)
+        total = pixels.shape[0] * pixels.shape[1]
+        channels = {"red": 0, "green": 1, "blue": 2}
 
-        Args:
-            image_path (str): Path to the image file
-
-        Returns:
-            dict: Analysis results with bit plane data
-        """
-        try:
-            # Open image with PIL
-            img = Image.open(image_path)
-            img = img.convert("RGB")
-
-            # Convert to numpy array
-            img_array = np.array(img)
-
-            # Extract channels
-            r_channel = img_array[:, :, 0]
-            g_channel = img_array[:, :, 1]
-            b_channel = img_array[:, :, 2]
-
-            # Analyze each bit plane
-            results = {}
-            suspicious_planes = 0
-
-            # Function to analyze a single bit plane
-            def analyze_bit_plane(channel, bit_position):
-                # Extract the bit plane
-                bit_plane = (channel >> bit_position) & 1
-
-                # Calculate statistics
-                ones = np.count_nonzero(bit_plane)
-                zeros = bit_plane.size - ones
-
-                # Calculate entropy (randomness)
-                # More random bit planes might indicate hidden data
-                p_ones = ones / bit_plane.size
-                p_zeros = zeros / bit_plane.size
-
-                entropy = 0
-                if p_ones > 0:
-                    entropy -= p_ones * np.log2(p_ones)
-                if p_zeros > 0:
-                    entropy -= p_zeros * np.log2(p_zeros)
-
-                # Check for suspicious patterns
-                # High entropy in lower bit planes can indicate steganography
-                is_suspicious = False
-                if bit_position == 0 and entropy > 0.95:  # LSB with high entropy
-                    is_suspicious = True
-
-                return {
+        planes = {}
+        suspicious_planes = 0
+        for bit in range(8):
+            plane_result = {}
+            any_suspicious = False
+            for name, idx in channels.items():
+                ones = int(np.count_nonzero((pixels[:, :, idx] >> bit) & 1))
+                zeros = total - ones
+                entropy = 0.0
+                for count in (ones, zeros):
+                    p = count / total
+                    if p > 0:
+                        entropy -= p * np.log2(p)
+                suspicious = bit == 0 and entropy > 0.95
+                any_suspicious = any_suspicious or suspicious
+                plane_result[name] = {
                     "ones": ones,
                     "zeros": zeros,
-                    "entropy": entropy,
-                    "suspicious": is_suspicious
+                    "entropy": float(entropy),
+                    "suspicious": bool(suspicious),
                 }
+            planes[f"bit_{bit}"] = plane_result
+            if any_suspicious:
+                suspicious_planes += 1
 
-            # Analyze each bit plane for each channel
-            for bit in range(8):  # 8 bits per channel
-                r_analysis = analyze_bit_plane(r_channel, bit)
-                g_analysis = analyze_bit_plane(g_channel, bit)
-                b_analysis = analyze_bit_plane(b_channel, bit)
-
-                results[f"bit_{bit}"] = {
-                    "red": r_analysis,
-                    "green": g_analysis,
-                    "blue": b_analysis
-                }
-
-                if r_analysis["suspicious"] or g_analysis["suspicious"] or b_analysis["suspicious"]:
-                    suspicious_planes += 1
-
-            # Calculate overall confidence
-            confidence = (suspicious_planes / 24) * 100  # 24 bit planes total (8 per channel)
-
-            return {
-                "bit_planes": results,
-                "suspicious_planes": suspicious_planes,
-                "confidence": confidence,
-                "assessment": "Suspicious" if confidence > 20 else "Likely clean",
-                "message": f"Bit plane analysis complete. Confidence that steganography is present: {confidence:.2f}%"
-            }
-
-        except Exception as e:
-            return {"error": f"Bit plane analysis failed: {str(e)}"}
+        confidence = suspicious_planes / 24 * 100
+        return {
+            "bit_planes": planes,
+            "suspicious_planes": suspicious_planes,
+            "confidence": float(confidence),
+            "assessment": "Suspicious" if confidence > 20 else "Likely clean",
+            "message": f"Bit plane analysis complete. Confidence that steganography is present: {confidence:.2f}%",
+        }
 
     def histogram_analysis(self, image_path):
-        """
-        Analyze image histograms for signs of steganography
+        """Pairs-of-values test: LSB embedding tends to equalise 2n and 2n+1."""
+        pixels = _load_rgb(image_path)
 
-        Args:
-            image_path (str): Path to the image file
-
-        Returns:
-            dict: Analysis results with histogram data
-        """
-        try:
-            # Open image with PIL
-            img = Image.open(image_path)
-            img = img.convert("RGB")
-
-            # Convert to numpy array
-            img_array = np.array(img)
-
-            # Extract channels
-            r_channel = img_array[:, :, 0]
-            g_channel = img_array[:, :, 1]
-            b_channel = img_array[:, :, 2]
-
-            # Calculate histograms
-            r_hist, _ = np.histogram(r_channel, bins=256, range=(0, 256))
-            g_hist, _ = np.histogram(g_channel, bins=256, range=(0, 256))
-            b_hist, _ = np.histogram(b_channel, bins=256, range=(0, 256))
-
-            # Analyze histograms for signs of steganography
-            # One approach: check for "pair-wise" patterns in LSB steganography
-            # In LSB steganography, pairs of values (2n, 2n+1) tend to be equalized
-
-            def analyze_histogram(hist):
-                pairs_count = 0
-                suspicious_pairs = 0
-
-                for i in range(0, 256, 2):
-                    even_val = hist[i]
-                    odd_val = hist[i+1]
-
-                    pairs_count += 1
-
-                    # If the values are very close, it might indicate LSB manipulation
-                    if abs(even_val - odd_val) < (even_val + odd_val) * 0.05:  # Within 5%
-                        suspicious_pairs += 1
-
-                return {
-                    "total_pairs": pairs_count,
-                    "suspicious_pairs": suspicious_pairs,
-                    "suspicion_ratio": suspicious_pairs / pairs_count if pairs_count > 0 else 0
-                }
-
-            r_analysis = analyze_histogram(r_hist)
-            g_analysis = analyze_histogram(g_hist)
-            b_analysis = analyze_histogram(b_hist)
-
-            # Calculate overall confidence
-            avg_suspicion = (r_analysis["suspicion_ratio"] +
-                            g_analysis["suspicion_ratio"] +
-                            b_analysis["suspicion_ratio"]) / 3
-
-            confidence = avg_suspicion * 100
-
-            # Generate histogram visualization
-            # This would normally save the visualization, but we'll just return the data
-
+        def analyze(channel):
+            hist = np.bincount(channel.reshape(-1), minlength=256).astype(np.int64)
+            even, odd = hist[0::2], hist[1::2]
+            close = np.abs(even - odd) < (even + odd) * 0.05
+            suspicious = int(np.count_nonzero(close))
             return {
-                "red_channel": r_analysis,
-                "green_channel": g_analysis,
-                "blue_channel": b_analysis,
-                "confidence": confidence,
-                "assessment": "Suspicious" if confidence > 40 else "Likely clean",
-                "message": f"Histogram analysis complete. Confidence that steganography is present: {confidence:.2f}%"
+                "total_pairs": 128,
+                "suspicious_pairs": suspicious,
+                "suspicion_ratio": suspicious / 128,
             }
 
-        except Exception as e:
-            return {"error": f"Histogram analysis failed: {str(e)}"}
+        r = analyze(pixels[:, :, 0])
+        g = analyze(pixels[:, :, 1])
+        b = analyze(pixels[:, :, 2])
+        confidence = (r["suspicion_ratio"] + g["suspicion_ratio"] + b["suspicion_ratio"]) / 3 * 100
+
+        return {
+            "red_channel": r,
+            "green_channel": g,
+            "blue_channel": b,
+            "confidence": float(confidence),
+            "assessment": "Suspicious" if confidence > 40 else "Likely clean",
+            "message": f"Histogram analysis complete. Confidence that steganography is present: {confidence:.2f}%",
+        }
 
     def detect_format(self, image_path):
-        """
-        Detect the format of an image file
-
-        Args:
-            image_path (str): Path to the image file
-
-        Returns:
-            str: Detected format
-        """
+        """Return the lowercase image format name, e.g. 'png'."""
         try:
             with Image.open(image_path) as img:
                 return img.format.lower()
         except Exception as e:
             return f"Unknown format: {str(e)}"
 
+    # ------------------------------------------------------------------ #
+    # Encoding. All encoders write a lossless PNG to output_path.
+    # ------------------------------------------------------------------ #
+
     def lsb_encoding(self, image_path, message, output_path):
-        """
-        Encode a message using LSB steganography
-
-        Args:
-            image_path (str): Path to the cover image
-            message (str): Message to hide
-            output_path (str): Path to save the resulting image
-
-        Returns:
-            bool: Success status
-        """
+        """Hide a message in the least significant bit of each channel."""
         try:
-            # Open the image
-            img = Image.open(image_path)
-            img = img.convert("RGB")
-            width, height = img.size
+            pixels = _load_rgb(image_path)
+            flat = pixels.reshape(-1)
+            bits = _bits_from_message(message)
+            capacity = flat.size
+            if bits.size > capacity:
+                return {"success": False, "error": "Message is too long to hide in this image."}
 
-            # Add terminator to the message
-            message_bytes = message.encode() + b"####"
-            binary_message = ''.join(format(byte, '08b') for byte in message_bytes)
-            message_len = len(binary_message)
-
-            # Check if the image is large enough to hold the message
-            if message_len > width * height * 3:
-                return {
-                    "success": False,
-                    "error": "Message is too long to hide in this image."
-                }
-
-            # Get pixel data
-            pixels = img.load()
-            index = 0
-
-            # Embed the message
-            for y in range(height):
-                for x in range(width):
-                    r, g, b = pixels[x, y]
-
-                    # Modify the least significant bit of each color channel
-                    if index < message_len:
-                        r = (r & 0xFE) | int(binary_message[index])
-                        index += 1
-                    if index < message_len:
-                        g = (g & 0xFE) | int(binary_message[index])
-                        index += 1
-                    if index < message_len:
-                        b = (b & 0xFE) | int(binary_message[index])
-                        index += 1
-
-                    pixels[x, y] = (r, g, b)
-
-                    if index >= message_len:
-                        break
-
-                if index >= message_len:
-                    break
-
-            # Save the image
-            img.save(output_path, "PNG")
-
+            flat[: bits.size] = (flat[: bits.size] & 0xFE) | bits
+            Image.fromarray(pixels, "RGB").save(output_path, "PNG")
             return {
                 "success": True,
-                "message": f"Message successfully hidden in {output_path}",
-                "bits_used": message_len,
-                "capacity": width * height * 3
+                "message": "Message hidden with LSB encoding",
+                "bits_used": int(bits.size),
+                "capacity": int(capacity),
             }
-
         except Exception as e:
-            return {
-                "success": False,
-                "error": f"LSB encoding failed: {str(e)}"
-            }
+            return {"success": False, "error": f"LSB encoding failed: {str(e)}"}
 
     def parity_bit_encoding(self, image_path, message, output_path):
-        """
-        Encode a message using parity bit steganography
-
-        Args:
-            image_path (str): Path to the cover image
-            message (str): Message to hide
-            output_path (str): Path to save the resulting image
-
-        Returns:
-            bool: Success status
-        """
+        """Hide one bit per pixel in the parity of R+G+B."""
         try:
-            # Open the image
-            img = Image.open(image_path)
-            img = img.convert("RGB")
-            width, height = img.size
+            pixels = _load_rgb(image_path)
+            h, w, _ = pixels.shape
+            flat = pixels.reshape(-1, 3)
+            bits = _bits_from_message(message)
+            capacity = h * w
+            if bits.size > capacity:
+                return {"success": False, "error": "Message is too long to hide in this image."}
 
-            # Convert message to binary
-            message_bytes = message.encode() + b"####"
-            binary_message = ''.join(format(byte, '08b') for byte in message_bytes)
-            message_len = len(binary_message)
+            target = flat[: bits.size]
+            parity = target.astype(np.uint16).sum(axis=1) % 2
+            mismatch = parity != bits
+            blue = target[:, 2]
+            down = mismatch & (blue > 0)
+            up = mismatch & (blue == 0)
+            blue[down] -= 1
+            blue[up] += 1
 
-            # Check if the image is large enough to hold the message
-            if message_len > width * height:
-                return {
-                    "success": False,
-                    "error": "Message is too long to hide in this image."
-                }
-
-            # Get pixel data
-            pixels = img.load()
-            index = 0
-
-            # Embed the message using parity
-            for y in range(height):
-                for x in range(width):
-                    if index < message_len:
-                        r, g, b = pixels[x, y]
-
-                        # Calculate current parity
-                        current_parity = (r + g + b) % 2
-
-                        # Desired parity based on message bit
-                        desired_parity = int(binary_message[index])
-
-                        # If parity doesn't match, adjust one of the channels
-                        if current_parity != desired_parity:
-                            # Modify the blue channel (least visually noticeable)
-                            if b > 0:
-                                b -= 1
-                            else:
-                                b += 1
-
-                        pixels[x, y] = (r, g, b)
-                        index += 1
-
-                    if index >= message_len:
-                        break
-
-                if index >= message_len:
-                    break
-
-            # Save the image
-            img.save(output_path, "PNG")
-
+            Image.fromarray(pixels, "RGB").save(output_path, "PNG")
             return {
                 "success": True,
-                "message": f"Message successfully hidden in {output_path} using parity encoding",
-                "bits_used": message_len,
-                "capacity": width * height
+                "message": "Message hidden with parity bit encoding",
+                "bits_used": int(bits.size),
+                "capacity": int(capacity),
             }
-
         except Exception as e:
-            return {
-                "success": False,
-                "error": f"Parity bit encoding failed: {str(e)}"
-            }
+            return {"success": False, "error": f"Parity bit encoding failed: {str(e)}"}
 
     def metadata_encoding(self, image_path, message, output_path):
-        """
-        Hide a message in image metadata
-
-        Args:
-            image_path (str): Path to the cover image
-            message (str): Message to hide
-            output_path (str): Path to save the resulting image
-
-        Returns:
-            dict: Result information
-        """
+        """Hide a message in a PNG text chunk named 'comment'."""
         try:
-            # Open the image
-            img = Image.open(image_path)
-
-            # Create a new image with the same content
-            metadata = img.info.copy()
-
-            # Add our message to the metadata
-            metadata["comment"] = message
-
-            # Save the image with the new metadata
-            img.save(output_path, format=img.format, **metadata)
-
+            with Image.open(image_path) as img:
+                info = PngImagePlugin.PngInfo()
+                info.add_text("comment", message)
+                if img.mode not in ("1", "L", "LA", "I", "P", "RGB", "RGBA"):
+                    img = img.convert("RGB")
+                img.save(output_path, "PNG", pnginfo=info)
             return {
                 "success": True,
-                "message": f"Message successfully hidden in metadata of {output_path}",
-                "metadata_key": "comment"
+                "message": "Message hidden in image metadata",
+                "metadata_key": "comment",
             }
-
         except Exception as e:
-            return {
-                "success": False,
-                "error": f"Metadata encoding failed: {str(e)}"
-            }
+            return {"success": False, "error": f"Metadata encoding failed: {str(e)}"}

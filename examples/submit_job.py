@@ -10,7 +10,7 @@ import argparse
 
 # Add parent directory to path to allow imports
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from queue.job_queue import JobQueue, JobPriority
+from jobqueue.job_queue import JobQueue, JobPriority
 from storage.storage_service import StorageService
 
 def main():
@@ -18,7 +18,7 @@ def main():
     parser.add_argument("--image", required=True, help="Path to the image file")
     parser.add_argument("--priority", choices=["low", "normal", "high"], default="normal",
                         help="Job priority")
-    parser.add_argument("--storage-dir", default="data", help="Storage directory")
+    parser.add_argument("--storage-dir", default="data", help="Data directory (same as the worker's --data-dir)")
     parser.add_argument("--metadata", help="Additional metadata (key1=value1,key2=value2)")
     args = parser.parse_args()
     
@@ -53,7 +53,7 @@ def main():
     print(f"Submitting job with priority: {args.priority}")
     job_id = queue.add_job(image_path, priority=priority, metadata=metadata)
     
-    print(f"Job submitted successfully!")
+    print("Job submitted successfully!")
     print(f"Job ID: {job_id}")
     
     # Print queue stats

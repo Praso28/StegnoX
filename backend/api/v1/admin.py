@@ -2,18 +2,13 @@
 Admin API endpoints
 """
 
-from flask import Blueprint, request, current_app
-import os
-import sys
-
-# Add parent directory to path to allow imports
-sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__)))))
+from flask import Blueprint
 
 from ...auth.auth import admin_required
 from ...utils.response import success_response, error_response
 from ...utils.performance import performance_monitor
 from ...utils.cache import cache
-from ...utils.rate_limit import rate_limit
+from ...services import get_job_queue
 
 # Create blueprint
 admin_bp = Blueprint('admin', __name__)
@@ -47,6 +42,12 @@ def clear_cache(user_id, role):
         return success_response(None, 'Cache cleared successfully')
     except Exception as e:
         return error_response(f'Failed to clear cache: {str(e)}', 500)
+
+@admin_bp.route('/queue', methods=['GET'])
+@admin_required
+def queue_stats(user_id, role):
+    """Get job queue statistics"""
+    return success_response(get_job_queue().get_queue_stats(), 'Queue statistics retrieved successfully')
 
 @admin_bp.route('/system/info', methods=['GET'])
 @admin_required

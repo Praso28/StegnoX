@@ -12,11 +12,7 @@ export const createJob = async (file, priority = 'normal') => {
     formData.append('file', file);
     formData.append('priority', priority);
     
-    const response = await api.post('/jobs', formData, {
-      headers: {
-        'Content-Type': 'multipart/form-data'
-      }
-    });
+    const response = await api.post('/jobs', formData);
     
     return response.data.data;
   } catch (error) {
@@ -36,12 +32,12 @@ export const createJob = async (file, priority = 'normal') => {
  */
 export const getJobs = async (status = null, limit = 10, offset = 0) => {
   try {
-    let url = `/jobs?limit=${limit}&offset=${offset}`;
+    const params = { limit, offset };
     if (status) {
-      url += `&status=${status}`;
+      params.status = status;
     }
-    
-    const response = await api.get(url);
+
+    const response = await api.get('/jobs', { params });
     return response.data.data;
   } catch (error) {
     throw new Error(
@@ -58,7 +54,7 @@ export const getJobs = async (status = null, limit = 10, offset = 0) => {
  */
 export const getJob = async (jobId) => {
   try {
-    const response = await api.get(`/jobs/${jobId}`);
+    const response = await api.get(`/jobs/${encodeURIComponent(jobId)}`);
     return response.data.data;
   } catch (error) {
     throw new Error(
@@ -75,7 +71,7 @@ export const getJob = async (jobId) => {
  */
 export const cancelJob = async (jobId) => {
   try {
-    const response = await api.delete(`/jobs/${jobId}`);
+    const response = await api.delete(`/jobs/${encodeURIComponent(jobId)}`);
     return response.data.success;
   } catch (error) {
     throw new Error(

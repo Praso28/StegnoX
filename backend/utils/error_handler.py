@@ -4,7 +4,6 @@ Error handling utilities for StegnoX backend
 
 import logging
 import traceback
-import sys
 from functools import wraps
 from flask import jsonify, current_app
 
@@ -96,6 +95,21 @@ def setup_error_handlers(app):
             'error': str(error)
         }), 403
     
+    @app.errorhandler(405)
+    def method_not_allowed(error):
+        return jsonify({
+            'success': False,
+            'message': 'Method not allowed'
+        }), 405
+
+    @app.errorhandler(413)
+    def too_large(error):
+        limit_mb = app.config.get('MAX_CONTENT_LENGTH', 0) // (1024 * 1024)
+        return jsonify({
+            'success': False,
+            'message': f'File is too large (limit {limit_mb} MB)'
+        }), 413
+
     @app.errorhandler(500)
     def server_error(error):
         logger.error(f"Server error: {str(error)}")
