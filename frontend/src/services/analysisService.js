@@ -12,11 +12,7 @@ export const analyzeImage = async (file, methods = 'all') => {
     formData.append('file', file);
     formData.append('methods', methods);
     
-    const response = await api.post('/analysis/analyze', formData, {
-      headers: {
-        'Content-Type': 'multipart/form-data'
-      }
-    });
+    const response = await api.post('/analysis/analyze', formData);
     
     return response.data.data;
   } catch (error) {
@@ -41,11 +37,7 @@ export const encodeMessage = async (file, message, method = 'lsb_encoding') => {
     formData.append('message', message);
     formData.append('method', method);
     
-    const response = await api.post('/analysis/encode', formData, {
-      headers: {
-        'Content-Type': 'multipart/form-data'
-      }
-    });
+    const response = await api.post('/analysis/encode', formData);
     
     return response.data.data;
   } catch (error) {
@@ -57,10 +49,17 @@ export const encodeMessage = async (file, message, method = 'lsb_encoding') => {
 };
 
 /**
- * Get the URL for an image
- * @param {string} filename - Image filename
- * @returns {string} - Image URL
+ * Download an encoded image (requires the auth header, so it is fetched as a blob)
+ * @param {string} filename - Image filename returned by encodeMessage
+ * @returns {Promise<Blob>} - Image data
  */
-export const getImageUrl = (filename) => {
-  return `${api.defaults.baseURL}/analysis/images/${filename}`;
+export const downloadImage = async (filename) => {
+  try {
+    const response = await api.get(`/analysis/images/${encodeURIComponent(filename)}`, {
+      responseType: 'blob'
+    });
+    return response.data;
+  } catch (error) {
+    throw new Error('Failed to download the encoded image.');
+  }
 };

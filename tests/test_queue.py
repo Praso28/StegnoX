@@ -3,12 +3,10 @@ import os
 import sys
 import tempfile
 import shutil
-import time
-import threading
 
 # Add parent directory to path to allow imports
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from queue.job_queue import JobQueue, JobStatus, JobPriority
+from jobqueue.job_queue import JobQueue, JobStatus, JobPriority
 
 class TestJobQueue(unittest.TestCase):
     def setUp(self):
@@ -147,18 +145,18 @@ class TestJobQueue(unittest.TestCase):
             self.queue.add_job(f"pending_{i}.png")
 
         for i in range(2):
-            job_id = self.queue.add_job(f"processing_{i}.png")
+            self.queue.add_job(f"processing_{i}.png", priority=JobPriority.HIGH)
             self.queue.get_next_job()  # Changes status to PROCESSING
 
         for i in range(2):
-            job_id = self.queue.add_job(f"completed_{i}.png")
-            job = self.queue.get_next_job()  # Changes status to PROCESSING
-            self.queue.mark_job_complete(job_id)
+            self.queue.add_job(f"completed_{i}.png", priority=JobPriority.HIGH)
+            job = self.queue.get_next_job()  # Claims the high priority job
+            self.queue.mark_job_complete(job["job_id"])
 
         for i in range(1):
-            job_id = self.queue.add_job(f"failed_{i}.png")
-            job = self.queue.get_next_job()  # Changes status to PROCESSING
-            self.queue.mark_job_failed(job_id, "Test error")
+            self.queue.add_job(f"failed_{i}.png", priority=JobPriority.HIGH)
+            job = self.queue.get_next_job()  # Claims the high priority job
+            self.queue.mark_job_failed(job["job_id"], "Test error")
 
         # Get stats
         stats = self.queue.get_queue_stats()

@@ -1,181 +1,124 @@
-# StegnoX - Advanced Steganography Analysis Tool
+# StegnoX
 
-StegnoX is a powerful tool for analyzing and working with steganography in images. It provides both a web interface and a desktop application for hiding and revealing messages in images.
+[![CI](https://github.com/Praso28/StegnoX/actions/workflows/ci.yml/badge.svg)](https://github.com/Praso28/StegnoX/actions/workflows/ci.yml)
+
+StegnoX hides messages in images and finds hidden data in them. It started as a personal CTF helper and now ships as a web app (React + Flask) with a job queue, plus a Tkinter desktop app.
+
+**Live demo:** _coming soon (Render free tier)_
 
 ## Features
 
-- **Advanced Steganography Engine**:
-  - LSB (Least Significant Bit) extraction and encoding
-  - Parity bit analysis and encoding
-  - Metadata extraction and encoding
-  - DCT (Discrete Cosine Transform) analysis
-  - Bit plane analysis
-  - Histogram analysis
-  - Support for multiple image formats
+**Find hidden data**
+- LSB extraction (RGB, row order) and pixel parity extraction, both stop at the `####` terminator
+- Metadata: format, PNG text chunks, comments, EXIF
+- Statistical detectors: DCT coefficient analysis, bit plane entropy, histogram pairs of values
 
-- **Job Queue System**:
-  - Priority-based job scheduling
-  - Job status tracking
-  - Persistent job storage
-  - Multi-threaded worker support
+**Hide data**
+- LSB, parity bit and PNG text chunk (`comment`) encoding. Output is always lossless PNG.
 
-- **Storage Service**:
-  - Secure file storage
-  - Results management
-  - Metadata tracking
-  - Temporary file handling
+**Web app**
+- Accounts with JWT auth, per-user jobs and images
+- One-off analysis, or queued jobs processed by a background worker
+- Upload checks by content (not extension), 16 MB limit, 40 megapixel limit
+- Security headers, rate limiting, CORS control
 
-- **Multiple Interfaces**:
-  - Web API for remote access
-  - Desktop GUI for local use
-  - Command-line tools for automation
+## Quick start
 
-## Project Structure
+Requirements: Python 3.11+, Node 20.19+.
 
-```
-StegnoX/
-├── backend/           # Flask API backend
-├── deployment/        # Deployment configuration files
-│   ├── deploy.sh
-│   ├── docker-compose.yml
-│   ├── docker-compose.dev.yml
-│   └── docker-compose.prod.yml
-├── desktop/           # Desktop GUI application
-│   ├── build_desktop.py  # Desktop build script
-│   └── ...
-├── docs/              # Documentation
-│   └── architecture.md  # System architecture
-├── engine/            # Steganography engine
-│   ├── stegnox_engine.py  # Core steganography algorithms
-│   └── README.md      # Engine documentation
-├── examples/          # Example scripts
-│   ├── engine_demo.py  # Engine usage examples
-│   ├── worker.py      # Worker implementation
-│   ├── submit_job.py  # Job submission example
-│   └── check_job.py   # Job status checking
-├── frontend/          # React web frontend
-│   └── src/           # Frontend source code
-├── queue/             # Job queue system
-│   ├── job_queue.py   # Job queue implementation
-│   └── README.md      # Queue documentation
-├── storage/           # Storage service
-│   ├── storage_service.py  # Storage implementation
-│   └── README.md      # Storage documentation
-├── tests/             # Test files
-│   ├── unit/          # Unit tests
-│   ├── integration/   # Integration tests
-│   └── e2e/           # End-to-end tests
-├── main.py            # Main entry point
-├── README.md          # Project documentation
-└── requirements.txt   # Python dependencies
+```bash
+pip install -r requirements-dev.txt
+cd frontend && npm ci && npm run build && cd ..
+python main.py --mode web          # http://127.0.0.1:5000 (API and built UI)
 ```
 
-## Installation
+For frontend work, run the API with `python main.py --mode web` and the UI with `cd frontend && npm run dev` (http://localhost:5173, `/api` is proxied to Flask).
 
-### Local Development
+Desktop app:
 
-1. Clone the repository
-2. Install dependencies:
-   ```
-   pip install -r requirements.txt
-   ```
-
-## Usage
-
-### Web Mode
-
-```
-python main.py --mode web
-```
-
-This will start the Flask API server on http://localhost:5000.
-
-### Desktop Mode
-
-```
+```bash
+pip install -r requirements-desktop.txt
 python main.py --mode desktop
 ```
 
-This will launch the desktop GUI application.
+## Run with Docker
 
-### Example Scripts
+One image contains the API, the built UI and the job worker.
 
-The `examples/` directory contains scripts demonstrating how to use the StegnoX components:
-
-```
-# Run the engine demo
-python examples/engine_demo.py --action analyze --image path/to/image.png
-
-# Start a worker process
-python examples/worker.py
-
-# Submit a job to the queue
-python examples/submit_job.py --image path/to/image.png
-
-# Check job status
-python examples/check_job.py --job-id <job_id>
+```bash
+export SECRET_KEY=$(openssl rand -hex 32)
+docker compose up --build          # http://localhost:8000
 ```
 
-See the [examples README](examples/README.md) for more details.
+Images are also published to `ghcr.io/praso28/stegnox` on every push to `main`.
 
-## Testing
+## Deploy to Render (free)
 
-Run the tests to ensure all components are working correctly:
+1. Sign in at [render.com](https://render.com) with GitHub.
+2. New → Blueprint → pick this repository. Render reads `render.yaml`, generates `SECRET_KEY` and builds the Dockerfile.
+3. Optional: set `ADMIN_USERNAMES` to your username before you register, to get the admin role.
+
+The free plan sleeps after 15 minutes without traffic (the first request then takes about a minute) and has no persistent disk, so accounts and results reset on each deploy or restart.
+
+## Configuration
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `FLASK_CONFIG` | `development` | `development`, `testing` or `production` |
+| `SECRET_KEY` | random per start | Signs sessions and JWTs. **Required** in production |
+| `JWT_SECRET_KEY` | `SECRET_KEY` | Separate JWT key, if wanted |
+| `JWT_EXPIRES_HOURS` | `12` | Token lifetime |
+| `STEGNOX_DATA_DIR` | `./data` | Users, uploads, results and queue |
+| `RUN_WORKER` | `true` | Process queued jobs inside the web process |
+| `ADMIN_USERNAMES` | empty | Comma separated usernames that register as admins |
+| `CORS_ORIGINS` | `*` | Comma separated allowed origins for `/api/*` |
+| `PROXY_COUNT` | `0` | Number of trusted reverse proxies (`1` on Render) |
+| `RATE_LIMIT` | `100` (`200` in production) | Requests per hour per IP and per user on rate limited routes |
+| `REDIS_URL` | empty | Optional Redis cache |
+| `PORT` | `8000` in Docker | Listen port |
+
+## API
+
+All routes are under `/api/v1`. Send `Authorization: Bearer <token>` except for register, login, health and methods.
+
+| Method | Path | Description |
+| --- | --- | --- |
+| GET | `/health` | Liveness check |
+| POST | `/auth/register` | `{username, email, password}` → `{user, token}` |
+| POST | `/auth/login` | `{username, password}` → `{user, token}` |
+| GET | `/auth/me` | Current user |
+| GET | `/analysis/methods` | Accepted analysis and encoding methods |
+| POST | `/analysis/analyze` | Form: `file`, `methods` (`all` or comma list) |
+| POST | `/analysis/encode` | Form: `file`, `message`, `method` → `filename` |
+| GET | `/analysis/images/<filename>` | Download an image you encoded |
+| POST | `/jobs` | Form: `file`, `priority` (`low`, `normal`, `high`) |
+| GET | `/jobs` | Your jobs. Query: `status`, `limit` (max 100), `offset` |
+| GET | `/jobs/<id>` | Job with results once completed |
+| DELETE | `/jobs/<id>` | Cancel a pending job |
+| GET | `/admin/metrics`, `/admin/queue` | Admin only |
+
+Responses look like `{"success": true, "data": ..., "message": "..."}`.
+
+## Project layout
 
 ```
-# Run all tests
-python -m unittest discover tests
-
-# Run specific tests
-python -m unittest tests/test_engine.py
-python -m unittest tests/test_storage.py
-python -m unittest tests/test_queue.py
+backend/    Flask API (app factory in backend/app.py, gunicorn entry backend/wsgi.py)
+engine/     Steganography engine (numpy, no OpenCV needed)
+jobqueue/   File-backed priority job queue and worker (python -m jobqueue.worker)
+storage/    Results and image storage
+frontend/   React + Vite web UI
+desktop/    Tkinter desktop app
+examples/   Command line scripts for the engine and queue
+tests/      pytest suite
 ```
+
+The job queue is a JSON file protected by a file lock, so the web process and any extra worker processes (`python -m jobqueue.worker --data-dir data`) can share one data directory.
 
 ## Development
 
-See the [architecture document](docs/architecture.md) for details on the system design.
-
-Each component has its own README with detailed documentation:
-- [Engine Documentation](engine/README.md)
-- [Storage Service Documentation](storage/README.md)
-- [Job Queue Documentation](queue/README.md)
-
-## Deployment
-
-StegnoX can be deployed in several ways:
-
-1. **Docker Deployment**: Deploy using Docker and Docker Compose
-2. **Manual Deployment**: Deploy the components manually
-3. **Desktop Application**: Build and distribute the desktop application
-
-For detailed deployment instructions, see the [deployment guide](docs/deployment.md).
-
-### Docker Deployment
-
-Deploy using Docker and Docker Compose:
-
 ```bash
-# Navigate to the deployment directory
-cd deployment
-
-# For development
-docker-compose -f docker-compose.dev.yml up
-
-# For production
-docker-compose -f docker-compose.prod.yml up -d
-```
-
-### Desktop Application Distribution
-
-To build the desktop application installers:
-
-```bash
-# Navigate to the desktop directory
-cd desktop
-
-# Build for all platforms
-python build_desktop.py --version 2023.5.1
+ruff check .
+pytest
 ```
 
 ## License

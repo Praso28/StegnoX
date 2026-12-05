@@ -1,0 +1,18 @@
+# Local production-like run:
+#   SECRET_KEY=$(openssl rand -hex 32) docker compose up --build
+# then open http://localhost:8000
+services:
+  stegnox:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY, e.g. export SECRET_KEY=$(openssl rand -hex 32)}
+      ADMIN_USERNAMES: ${ADMIN_USERNAMES:-}
+      CORS_ORIGINS: ${CORS_ORIGINS:-*}
+    volumes:
+      - stegnox-data:/data
+    restart: unless-stopped
+
+volumes:
+  stegnox-data:

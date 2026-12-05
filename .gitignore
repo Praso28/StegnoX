@@ -38,3 +38,13 @@ uploads/
 node_modules/
 npm-debug.log
 yarn-error.log
+
+# Runtime data and build output
+data/
+frontend/dist/
+.coverage
+coverage.xml
+htmlcov/
+.pytest_cache/
+.ruff_cache/
+.env

@@ -7,7 +7,6 @@ This script demonstrates the usage of the enhanced StegnoX engine.
 import os
 import sys
 import argparse
-from PIL import Image
 
 # Add parent directory to path to allow imports
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))

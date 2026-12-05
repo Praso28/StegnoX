@@ -1,0 +1,4 @@
+# Extra packages for the Tkinter desktop app (python main.py --mode desktop)
+-r requirements.txt
+matplotlib>=3.9
+PyYAML>=6.0

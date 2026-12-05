@@ -1,0 +1,6 @@
+# Lint for real bugs (syntax errors, undefined names, unused imports).
+# The desktop app is excluded until it gets its own cleanup pass.
+extend-exclude = ["desktop", "frontend"]
+
+[lint]
+select = ["E9", "F"]

@@ -43,7 +43,6 @@ export const registerUser = async (username, email, password) => {
  */
 export const getCurrentUser = async () => {
   try {
-    // This endpoint doesn't exist yet, but we'll assume it will be implemented
     const response = await api.get('/auth/me');
     return response.data.data.user;
   } catch (error) {

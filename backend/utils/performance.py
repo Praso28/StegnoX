@@ -9,7 +9,7 @@ import logging
 import json
 import os
 from datetime import datetime
-from flask import request, g, current_app
+from flask import request, g
 
 class PerformanceMonitor:
     """Performance monitoring for the application"""
@@ -94,7 +94,8 @@ class PerformanceMonitor:
             self.logger.warning(f"Slow request: {request.method} {request.path} took {duration:.2f}s")
         
         # Record metrics
-        self._record_request_metric(request.path, request.method, duration, response.status_code)
+        rule = request.url_rule.rule if request.url_rule else '<unmatched>'
+        self._record_request_metric(rule, request.method, duration, response.status_code)
         
         return response
     
@@ -115,7 +116,7 @@ class PerformanceMonitor:
                     'count': 0,
                     'total_time': 0,
                     'avg_time': 0,
-                    'min_time': float('inf'),
+                    'min_time': duration,
                     'max_time': 0,
                     'methods': {},
                     'status_codes': {},

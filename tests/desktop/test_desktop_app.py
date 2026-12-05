@@ -5,12 +5,17 @@ Unit tests for the StegnoX desktop application
 import unittest
 import os
 import sys
-import tkinter as tk
 from unittest.mock import MagicMock, patch
 
-# Add parent directory to path to allow imports
-sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
-from desktop.app import StegnoXApp
+import pytest
+
+tk = pytest.importorskip("tkinter")
+pytest.importorskip("matplotlib")
+pytest.importorskip("yaml")
+if sys.platform.startswith("linux") and not os.environ.get("DISPLAY"):
+    pytest.skip("No display available for Tk", allow_module_level=True)
+
+from desktop.app import StegnoXApp  # noqa: E402
 
 class TestDesktopApp(unittest.TestCase):
     def setUp(self):

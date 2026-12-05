@@ -4,8 +4,12 @@ User database for storing and retrieving users
 
 import os
 import json
+import logging
+import tempfile
 import threading
 from .user import User
+
+logger = logging.getLogger('stegnox.user_db')
 
 class UserDatabase:
     """Simple JSON-based user database"""
@@ -39,7 +43,7 @@ class UserDatabase:
                 for user_id, data in user_data.items():
                     self.users[user_id] = User.from_dict(data)
         except Exception as e:
-            print(f"Error loading users: {str(e)}")
+            logger.error(f"Error loading users: {str(e)}")
     
     def _save_users(self):
         """Save users to the database file"""
@@ -50,10 +54,13 @@ class UserDatabase:
                 user_dict['password_hash'] = user.password_hash
                 user_data[user_id] = user_dict
             
-            with open(self.db_file, 'w') as f:
+            fd, tmp_path = tempfile.mkstemp(dir=os.path.dirname(self.db_file), suffix='.tmp')
+            with os.fdopen(fd, 'w') as f:
                 json.dump(user_data, f, indent=2)
+            os.replace(tmp_path, self.db_file)
         except Exception as e:
-            print(f"Error saving users: {str(e)}")
+            logger.error(f"Error saving users: {str(e)}")
+            raise
     
     def add_user(self, user):
         """
@@ -68,9 +75,9 @@ class UserDatabase:
         with self.lock:
             # Check if username or email already exists
             for existing_user in self.users.values():
-                if existing_user.username == user.username:
+                if existing_user.username.lower() == user.username.lower():
                     return False, "Username already exists"
-                if existing_user.email == user.email:
+                if existing_user.email.lower() == user.email.lower():
                     return False, "Email already exists"
             
             # Add user
@@ -104,7 +111,7 @@ class UserDatabase:
         """
         with self.lock:
             for user in self.users.values():
-                if user.username == username:
+                if user.username.lower() == str(username).lower():
                     return user
             return None
     

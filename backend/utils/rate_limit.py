@@ -46,13 +46,10 @@ class RateLimiter:
         user_key = None
         
         if self.by_ip:
-            # Get client IP
+            # Client IP. Behind a proxy, ProxyFix (PROXY_COUNT) rewrites
+            # remote_addr from X-Forwarded-For, so the header is never
+            # trusted directly here.
             ip_key = request.remote_addr
-            
-            # Check for X-Forwarded-For header
-            forwarded_for = request.headers.get('X-Forwarded-For')
-            if forwarded_for:
-                ip_key = forwarded_for.split(',')[0].strip()
         
         if self.by_user:
             # Get user ID from JWT token
@@ -171,27 +168,23 @@ class RateLimiter:
                 if current_time > self.user_counters[user_key]['reset_at']:
                     del self.user_counters[user_key]
 
-# Global rate limiter instance
-rate_limiter = None
-
 def get_rate_limiter():
     """
-    Get or create the global rate limiter instance
-    
+    Get or create the rate limiter for the current app
+
     Returns:
         RateLimiter: Rate limiter instance
     """
-    global rate_limiter
-    if rate_limiter is None:
-        # Get configuration from app config
-        limit = current_app.config.get('RATE_LIMIT', 100)
-        window = current_app.config.get('RATE_LIMIT_WINDOW', 3600)
-        by_ip = current_app.config.get('RATE_LIMIT_BY_IP', True)
-        by_user = current_app.config.get('RATE_LIMIT_BY_USER', True)
-        
-        rate_limiter = RateLimiter(limit=limit, window=window, by_ip=by_ip, by_user=by_user)
-    
-    return rate_limiter
+    limiter = current_app.extensions.get('stegnox_rate_limiter')
+    if limiter is None:
+        limiter = RateLimiter(
+            limit=current_app.config.get('RATE_LIMIT', 100),
+            window=current_app.config.get('RATE_LIMIT_WINDOW', 3600),
+            by_ip=current_app.config.get('RATE_LIMIT_BY_IP', True),
+            by_user=current_app.config.get('RATE_LIMIT_BY_USER', True),
+        )
+        current_app.extensions['stegnox_rate_limiter'] = limiter
+    return limiter
 
 def rate_limit(f):
     """

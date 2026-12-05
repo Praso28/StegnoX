@@ -96,8 +96,8 @@ class TestStegnoxEngine(unittest.TestCase):
             # Decode the message
             decode_result = self.engine.parity_bit_extraction(output_file.name)
             self.assertIn("message", decode_result)
-            # Parity extraction might not be perfect, so we check if part of the message is there
-            self.assertTrue(any(word in decode_result["message"] for word in test_message.split()))
+            self.assertTrue(decode_result["found"])
+            self.assertEqual(decode_result["message"], test_message)
         finally:
             # Clean up
             if os.path.exists(output_file.name):
@@ -116,15 +116,42 @@ class TestStegnoxEngine(unittest.TestCase):
 
             # Extract metadata
             metadata_result = self.engine.metadata_extraction(output_file.name)
-            # The comment might be in exif or in the main metadata
-            if "exif" in metadata_result and "comment" in metadata_result["exif"]:
-                self.assertEqual(test_message, metadata_result["exif"]["comment"])
-            elif "comment" in metadata_result:
-                self.assertEqual(test_message, metadata_result["comment"])
+            self.assertEqual(test_message, metadata_result["comment"])
         finally:
             # Clean up
             if os.path.exists(output_file.name):
                 os.unlink(output_file.name)
+
+    def test_results_are_json_serializable(self):
+        import json
+        json.dumps(self.engine.extract_all_methods(self.test_image.name))
+
+    def test_no_message_found(self):
+        result = self.engine.lsb_extraction(self.test_image.name)
+        self.assertFalse(result["found"])
+
+    def test_large_image_is_fast(self):
+        import time
+        from PIL import Image
+        big = tempfile.NamedTemporaryFile(suffix='.png', delete=False)
+        big.close()
+        try:
+            rng = np.random.default_rng(1)
+            Image.fromarray(rng.integers(0, 256, (1000, 1000, 3), dtype=np.uint8)).save(big.name)
+            start = time.time()
+            self.engine.extract_all_methods(big.name)
+            self.assertLess(time.time() - start, 10)
+        finally:
+            os.unlink(big.name)
+
+    def test_unicode_round_trip(self):
+        out = tempfile.NamedTemporaryFile(suffix='.png', delete=False)
+        out.close()
+        try:
+            self.assertTrue(self.engine.lsb_encoding(self.test_image.name, "héllo ✓ flag{x}", out.name)["success"])
+            self.assertEqual(self.engine.lsb_extraction(out.name)["message"], "héllo ✓ flag{x}")
+        finally:
+            os.unlink(out.name)
 
     def test_detect_format(self):
         # Test format detection

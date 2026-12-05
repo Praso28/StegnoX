@@ -57,7 +57,7 @@ class TestEngineStorageIntegration(unittest.TestCase):
 
         # Store the results
         job_id = "test_job_123"
-        result_path = self.storage.save_results(job_id, results)
+        self.storage.save_results(job_id, results)
 
         # Retrieve the results
         retrieved = self.storage.get_results(job_id)
