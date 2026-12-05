@@ -31,7 +31,7 @@ SAFE_EXTENSIONS = {
 }
 
 
-def save_uploaded_file(file):
+def save_uploaded_file(file, strict=True):
     """
     Save an uploaded image under a random name in UPLOAD_FOLDER.
 
@@ -40,6 +40,8 @@ def save_uploaded_file(file):
 
     Args:
         file: File object from request.files
+        strict (bool): Fully decode the image. False only checks the file signature
+            (CTF images are often deliberately broken).
 
     Returns:
         str: Path to the saved file or None if the file is invalid
@@ -56,7 +58,7 @@ def save_uploaded_file(file):
     filepath = os.path.join(upload_dir, f"{uuid.uuid4().hex}.{ext}")
     try:
         file.save(filepath)
-        is_safe, message = file_scanner.scan_file(filepath)
+        is_safe, message = file_scanner.scan_file(filepath, strict=strict)
         if not is_safe:
             logger.warning(f"File security scan failed: {message}")
             os.remove(filepath)

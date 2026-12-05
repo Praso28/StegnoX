@@ -16,6 +16,13 @@ StegnoX hides messages in images and finds hidden data in them. It started as a 
 **Hide data**
 - LSB, parity bit and PNG text chunk (`comment`) encoding. Output is always lossless PNG.
 
+**CTF toolkit** (`/tools` in the web app, `/api/v1/ctf` in the API)
+- Magic decoder: searches chains of base64, base32, base58, base85, hex, binary, octal, decimal, URL, HTML entities, Morse, ROT13, reverse and zlib/gzip/bzip2, and ranks the outputs
+- Ciphers: Caesar and ROT13 brute force, ROT47, Atbash, affine brute force, Vigenère encrypt/decrypt and key recovery, rail fence brute force, Bacon, A1Z26, Morse
+- XOR: single byte brute force, repeating key recovery, known plaintext (`flag{`) key recovery, XOR with a key
+- Image forensics: zsteg-style LSB sweep (bit 0, bit 1, both; r/g/b/a/rgb/bgr/rgba/abgr; row and column order; MSB and LSB first), data after PNG IEND / JPEG EOI / GIF trailer / BMP size, embedded file signatures, PNG chunk and text listing, IHDR CRC check with width/height recovery and a fixed PNG download, strings, stegsolve-style bit plane viewer
+- Flags are highlighted using common prefixes (flag, CTF, picoCTF, HTB, ...) or your own regex
+
 **Web app**
 - Accounts with JWT auth, per-user jobs and images
 - One-off analysis, or queued jobs processed by a background worker
@@ -95,6 +102,13 @@ All routes are under `/api/v1`. Send `Authorization: Bearer <token>` except for 
 | GET | `/jobs` | Your jobs. Query: `status`, `limit` (max 100), `offset` |
 | GET | `/jobs/<id>` | Job with results once completed |
 | DELETE | `/jobs/<id>` | Cancel a pending job |
+| GET | `/ctf/operations` | Cipher operations and decoders |
+| POST | `/ctf/magic` | `{input, flag_format?, depth?}` (no login needed) |
+| POST | `/ctf/decode` | `{input, decoder}` (no login needed) |
+| POST | `/ctf/cipher` | `{operation, input, key?, known?, input_format?}` (no login needed) |
+| POST | `/ctf/stego-scan` | Form: `file`, `flag_format?` |
+| POST | `/ctf/bit-plane` | Form: `file`, `channel` (r/g/b/a/gray), `bit` (0-7) → PNG |
+| POST | `/ctf/fix-png` | Form: `file`, `width`, `height` → PNG with corrected IHDR |
 | GET | `/admin/metrics`, `/admin/queue` | Admin only |
 
 Responses look like `{"success": true, "data": ..., "message": "..."}`.
@@ -103,7 +117,7 @@ Responses look like `{"success": true, "data": ..., "message": "..."}`.
 
 ```
 backend/    Flask API (app factory in backend/app.py, gunicorn entry backend/wsgi.py)
-engine/     Steganography engine (numpy, no OpenCV needed)
+engine/     Steganography engine (numpy, no OpenCV needed); engine/ctf has the CTF toolkit
 jobqueue/   File-backed priority job queue and worker (python -m jobqueue.worker)
 storage/    Results and image storage
 frontend/   React + Vite web UI

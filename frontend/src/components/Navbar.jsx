@@ -25,6 +25,9 @@ const Navbar = () => {
           <li className="nav-item">
             <Link to="/" className="nav-link">Home</Link>
           </li>
+          <li className="nav-item">
+            <Link to="/tools" className="nav-link">CTF Tools</Link>
+          </li>
           
           {isAuthenticated ? (
             <>
@@ -41,11 +44,7 @@ const Navbar = () => {
                 <Link to="/jobs" className="nav-link">Jobs</Link>
               </li>
             </>
-          ) : (
-            <li className="nav-item">
-              <Link to="/about" className="nav-link">About</Link>
-            </li>
-          )}
+          ) : null}
         </ul>
       </div>
       

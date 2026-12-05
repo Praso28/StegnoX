@@ -18,6 +18,7 @@ import EncodePage from './pages/EncodePage';
 import JobsPage from './pages/JobsPage';
 import JobDetailPage from './pages/JobDetailPage';
 import ProfilePage from './pages/ProfilePage';
+import CtfToolsPage from './pages/CtfToolsPage';
 import NotFoundPage from './pages/NotFoundPage';
 
 // Styles
@@ -51,6 +52,7 @@ function App() {
               <Route path="/" element={<HomePage />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<RegisterPage />} />
+              <Route path="/tools" element={<CtfToolsPage />} />
               
               {/* Protected Routes */}
               <Route 

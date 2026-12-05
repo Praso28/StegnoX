@@ -10,6 +10,8 @@ from PIL import Image
 class FileScanner:
     """File scanner for security checks"""
 
+    IMAGE_SIGNATURES = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a", b"BM")
+
     def __init__(self, app=None):
         """
         Initialize the file scanner
@@ -48,7 +50,7 @@ class FileScanner:
 
         self.logger.info(f"File scanner initialized with max size: {self.max_file_size} bytes")
 
-    def scan_file(self, file_path):
+    def scan_file(self, file_path, strict=True):
         """
         Scan a file for security issues
 
@@ -72,6 +74,15 @@ class FileScanner:
             _, ext = os.path.splitext(file_path)
             if ext.lower() not in self.allowed_extensions:
                 return False, f"File extension {ext} not allowed"
+
+            if not strict:
+                # CTF images are often deliberately broken (bad CRCs, wrong
+                # sizes), so only require a known image signature.
+                with open(file_path, 'rb') as f:
+                    head = f.read(16)
+                if not head.startswith(self.IMAGE_SIGNATURES):
+                    return False, "File is not a PNG, JPEG, GIF or BMP"
+                return True, "File passed lenient scan"
 
             # Check MIME type
             mime_type = self._get_mime_type(file_path)
