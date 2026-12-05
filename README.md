@@ -4,7 +4,7 @@
 
 StegnoX hides messages in images and finds hidden data in them. It started as a personal CTF helper and now ships as a web app (React + Flask) with a job queue, plus a Tkinter desktop app.
 
-**Live demo:** _coming soon (Render free tier)_
+**Live demo:** https://stegnox.onrender.com (free tier: the first visit after 15 idle minutes takes about a minute to wake up)
 
 ## Features
 
